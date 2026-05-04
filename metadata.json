@@ -1,0 +1,6 @@
+{
+  "name": "Salto Farma Chatbot",
+  "description": "Chatbot bilingüe para farmacia, para selección de productos y orden por WhatsApp.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
