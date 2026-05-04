@@ -133,13 +133,44 @@ export default function App() {
             </form>
         )}
 
-        {step === 2 && CATALOG.map(p => (
-            <button key={p.id} onClick={() => { setCurrentProduct(p.name); addMessage(p.name, 'user'); addMessage(t.askQty, 'bot'); setStep(3); }} className="block w-full p-3 bg-white border border-gray-200 rounded-2xl mb-2 hover:bg-gray-50">{p.name}</button>
-        ))}
+        {step === 2 && (
+            <form onSubmit={(e) => { 
+                e.preventDefault(); 
+                const STOP_WORDS = ["quiero", "necesito", "dame", "busco", "me interesa", "quisiera", "quero", "preciso"];
+                let textToProcess = inputValue.toLowerCase();
+                
+                // Remove stop words
+                STOP_WORDS.forEach(word => {
+                    textToProcess = textToProcess.replace(new RegExp(`\\b${word}\\b`, 'g'), '').trim();
+                });
 
-        {step === 3 && (
-            <form onSubmit={(e) => { e.preventDefault(); setCart(prev => [...prev, {name: currentProduct, qty: parseInt(inputValue)}]); addMessage(inputValue, 'user'); addMessage(t.addMore, 'bot'); setStep(4); setInputValue(''); }} className="flex gap-2">
-                <input type="number" value={inputValue} onChange={e => setInputValue(e.target.value)} className="p-3 border rounded-2xl flex-1" />
+                // Search product using the refined logic
+                const found = CATALOG.find(p => {
+                    const pName = p.name.toLowerCase();
+                    const cleanText = textToProcess.replace(/[x\d]/g, '').trim(); // Temporarily remove numbers/x to match product name
+                    if (!cleanText) return false;
+                    return pName.includes(cleanText) || cleanText.includes(pName);
+                });
+                
+                if (found) {
+                    // Extract quantity from original processed text
+                    let remaining = textToProcess.replace(found.name.toLowerCase(), '').trim();
+                    const qtyMatch = remaining.match(/\d+/);
+                    const qty = qtyMatch ? parseInt(qtyMatch[0]) : 1;
+                    
+                    setCurrentProduct(found.name);                
+                    setCart(prev => [...prev, {name: found.name, qty: qty}]); // Automatically add to cart
+                    addMessage(inputValue, 'user');
+                    addMessage(`Entendido: ${qty}x ${found.name}. ` + t.addMore, 'bot');
+                    setStep(4);
+                } else {
+                    addMessage(inputValue, 'user');
+                    addMessage("Producto no encontrado. Por favor, intente con otro nombre.", 'bot');
+                }
+                
+                setInputValue(''); 
+            }} className="flex gap-2">
+                <input value={inputValue} onChange={e => setInputValue(e.target.value)} placeholder="Ej: 3 TG 30" className="p-3 border rounded-2xl flex-1" />
                 <button type="submit" className="bg-black text-white p-3 rounded-2xl">OK</button>
             </form>
         )}
