@@ -7,7 +7,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Plus } from 'lucide-react';
-
+import { getChatResponse } from './services/geminiService';
 const CATALOG = [
   { id: 'tg15', name: 'TG 15', price: 100 },
   { id: 'tg30', name: 'TG 30', price: 150 },
@@ -18,51 +18,33 @@ const CATALOG = [
   { id: 'omega3', name: 'Omega 3', price: 70 },
   { id: 'zinc', name: 'Zinc', price: 40 },
   { id: 'magnesio', name: 'Magnesio', price: 45 },
-  { id: 'colageno', name: 'Colageno', price: 90 },
+  { id: 'colageno', name: 'Colágeno', price: 90 },
 ];
 
 const STRINGS = {
   es: {
-    welcome: '¡Bienvenido a Salto Farma!',
-    askLang: 'Por favor, seleccione su idioma:',
+    langSelected: 'Español seleccionado. ¿Cómo puedo ayudarte hoy?',
     askInfo: 'Ingrese su nombre y ciudad (Ej: Juan, Asunción):',
-    askProduct: '¿Qué producto le interesa?',
-    askQty: '¿Qué cantidad desea?',
-    cart: 'Carrito',
-    addMore: '¿Desea agregar más productos?',
-    yes: 'Sí',
-    no: 'No',
-    summary: 'Resumen del pedido:',
     footer: 'Recuerde consultar a su médico.',
-    whatsapp: 'Enviar pedido por WhatsApp',
-    ordering: 'Pedir'
+    askLang: 'Por favor, seleccione su idioma:'
   },
   pt: {
-    welcome: 'Bem-vindo à Salto Farma!',
-    askLang: 'Por favor, selecione seu idioma:',
+    langSelected: 'Português selecionado. Como posso ajudar hoje?',
     askInfo: 'Digite seu nome e cidade (Ex: Juan, Assunção):',
-    askProduct: 'Qual produto você tem interesse?',
-    askQty: 'Qual quantidade você deseja?',
-    cart: 'Carrinho',
-    addMore: 'Você deseja adicionar mais produtos?',
-    yes: 'Sim',
-    no: 'Não',
-    summary: 'Resumo do pedido:',
     footer: 'Lembre-se de consultar seu médico.',
-    whatsapp: 'Enviar pedido pelo WhatsApp',
-    ordering: 'Pedir'
+    askLang: 'Por favor, selecione seu idioma:'
   }
 };
 
 export default function App() {
   const [lang, setLang] = useState<'es' | 'pt' | null>(null);
   const [messages, setMessages] = useState<any[]>([]);
-  const [step, setStep] = useState(0); 
+  const [step, setStep] = useState(0); // 0: Lang, 1: Info, 2: Chat
   const [inputValue, setInputValue] = useState('');
   const [formData, setFormData] = useState({ name: '', city: '' });
-  const [cart, setCart] = useState<{name: string, qty: number}[]>([]);
-  const [currentProduct, setCurrentProduct] = useState('');
+  const [cart, setCart] = useState<{name: string, qty: number}[]>([]); // simplified for now
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [isLoading, setIsLoading] = useState(false);
 
   const t = lang ? STRINGS[lang] : STRINGS['es'];
 
@@ -86,12 +68,39 @@ export default function App() {
   const handleLang = (l: 'es' | 'pt') => {
     setLang(l);
     addMessage(l === 'es' ? '🇪🇸 Español' : '🇧🇷 Português', 'user');
-    addMessage(STRINGS[l].askInfo, 'bot');
+    addMessage(l === 'es' ? STRINGS.es.askInfo : STRINGS.pt.askInfo, 'bot');
     setStep(1);
   };
 
+  const handleUserInput = async () => {
+    if (!inputValue.trim()) return;
+    const userText = inputValue;
+    setInputValue('');
+    addMessage(userText, 'user');
+    setIsLoading(true);
+
+    if (step === 1) {
+        setFormData({ name: userText.split(',')[0], city: userText.split(',')[1] || '' });
+        addMessage(lang === 'es' ? STRINGS.es.langSelected : STRINGS.pt.langSelected, 'bot');
+        setStep(2);
+    } else if (step === 2) {
+        // Product detection for cart
+        const DETECT_PRODUCT = CATALOG.find(p => userText.toLowerCase().includes(p.name.toLowerCase()));
+        if (DETECT_PRODUCT) {
+             const qtyMatch = userText.match(/(\d+)/);
+             const qty = qtyMatch ? parseInt(qtyMatch[0]) : 1;
+             setCart(prev => [...prev, {name: DETECT_PRODUCT.name, qty: qty}]);
+        }
+        
+        const response = await getChatResponse(messages, userText, lang!);
+        addMessage(response, 'bot');
+    }
+    setIsLoading(false);
+  };
+
   const finalize = () => {
-    const message = `Hola, mi nombre es ${formData.name} de ${formData.city}. Mi pedido: ${cart.map(c => `${c.qty}x ${c.name}`).join(', ')}. Por favor, recuerde consultar a su médico.`;
+    const orderDetails = cart.length > 0 ? cart.map(c => `${c.qty}x ${c.name}`).join(', ') : "Ninguno";
+    const message = `Nombre: ${formData.name}\nCiudad: ${formData.city}\nPedido: ${orderDetails}`;
     window.open(`https://wa.me/595984821760?text=${encodeURIComponent(message)}`, '_blank');
   };
 
@@ -110,13 +119,25 @@ export default function App() {
 
       <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-4">
         <AnimatePresence>
-          {messages.map((m) => (
-            <motion.div key={m.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className={`flex ${m.sender === 'user' ? 'justify-end' : 'justify-start'}`}>
-              <div className={`p-4 rounded-2xl max-w-[80%] ${m.sender === 'user' ? 'bg-gray-200 text-black rounded-tr-none' : 'bg-[#ff1010] text-white rounded-tl-none'}`}>
-                {m.text}
-              </div>
-            </motion.div>
-          ))}
+          {messages.map((m) => {
+            const hasTag = m.text.includes('[FINALIZAR_WHATSAPP]');
+            const cleanText = m.text.replace('[FINALIZAR_WHATSAPP]', '');
+            return (
+              <motion.div key={m.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className={`flex ${m.sender === 'user' ? 'justify-end' : 'justify-start'}`}>
+                <div className={`p-4 rounded-2xl max-w-[80%] flex flex-col gap-2 ${m.sender === 'user' ? 'bg-gray-200 text-black rounded-tr-none' : 'bg-[#ff1010] text-white rounded-tl-none'}`}>
+                  {cleanText}
+                  {hasTag && (
+                    <button 
+                      onClick={finalize}
+                      className="w-full bg-[#25D366] text-white py-2 rounded-xl font-bold text-xs flex items-center justify-center gap-2 mt-2"
+                    >
+                      WhatsApp 💬 Finalizar pedido
+                    </button>
+                  )}
+                </div>
+              </motion.div>
+            );
+          })}
         </AnimatePresence>
 
         {step === 0 && (
@@ -127,66 +148,24 @@ export default function App() {
         )}
         
         {step === 1 && (
-            <form onSubmit={(e) => { e.preventDefault(); const [n, c] = inputValue.split(','); setFormData({name: n, city: c || ''}); addMessage(inputValue, 'user'); addMessage(t.askProduct, 'bot'); setStep(2); setInputValue(''); }} className="flex gap-2">
+            <form onSubmit={(e) => { e.preventDefault(); handleUserInput(); }} className="flex gap-2">
                 <input value={inputValue} onChange={e => setInputValue(e.target.value)} placeholder="Ej: Juan, Asunción" className="p-3 border rounded-2xl flex-1" />
                 <button type="submit" className="bg-black text-white p-3 rounded-2xl">OK</button>
             </form>
         )}
 
         {step === 2 && (
-            <form onSubmit={(e) => { 
-                e.preventDefault(); 
-                const STOP_WORDS = ["quiero", "necesito", "dame", "busco", "me interesa", "quisiera", "quero", "preciso"];
-                let textToProcess = inputValue.toLowerCase();
-                
-                // Remove stop words
-                STOP_WORDS.forEach(word => {
-                    textToProcess = textToProcess.replace(new RegExp(`\\b${word}\\b`, 'g'), '').trim();
-                });
-
-                // Search product using the refined logic
-                const found = CATALOG.find(p => {
-                    const pName = p.name.toLowerCase();
-                    const cleanText = textToProcess.replace(/[x\d]/g, '').trim(); // Temporarily remove numbers/x to match product name
-                    if (!cleanText) return false;
-                    return pName.includes(cleanText) || cleanText.includes(pName);
-                });
-                
-                if (found) {
-                    // Extract quantity from original processed text
-                    let remaining = textToProcess.replace(found.name.toLowerCase(), '').trim();
-                    const qtyMatch = remaining.match(/\d+/);
-                    const qty = qtyMatch ? parseInt(qtyMatch[0]) : 1;
-                    
-                    setCurrentProduct(found.name);                
-                    setCart(prev => [...prev, {name: found.name, qty: qty}]); // Automatically add to cart
-                    addMessage(inputValue, 'user');
-                    addMessage(`Entendido: ${qty}x ${found.name}. ` + t.addMore, 'bot');
-                    setStep(4);
-                } else {
-                    addMessage(inputValue, 'user');
-                    addMessage("Producto no encontrado. Por favor, intente con otro nombre.", 'bot');
-                }
-                
-                setInputValue(''); 
-            }} className="flex gap-2">
-                <input value={inputValue} onChange={e => setInputValue(e.target.value)} placeholder="Ej: 3 TG 30" className="p-3 border rounded-2xl flex-1" />
-                <button type="submit" className="bg-black text-white p-3 rounded-2xl">OK</button>
+            <form onSubmit={(e) => { e.preventDefault(); handleUserInput(); }} className="flex gap-2">
+                <input value={inputValue} onChange={e => setInputValue(e.target.value)} placeholder="Escribe aquí..." className="p-3 border rounded-2xl flex-1" />
+                <button type="submit" className="bg-black text-white p-3 rounded-2xl" disabled={isLoading}>{isLoading ? '...' : 'OK'}</button>
             </form>
-        )}
-
-        {step === 4 && (
-            <div className="flex gap-2">
-                <button onClick={() => { addMessage(t.yes, 'user'); addMessage(t.askProduct, 'bot'); setStep(2); }} className="bg-gray-200 text-black p-4 rounded-2xl flex-1 font-semibold text-sm">{t.yes}</button>
-                <button onClick={() => { addMessage(t.no, 'user'); addMessage(t.summary + ' ' + cart.map(c => `${c.qty}x ${c.name}`).join(', '), 'bot'); finalize(); }} className="bg-[#25D366] text-white p-4 rounded-2xl flex-1 font-bold text-sm flex items-center justify-center gap-2">
-                    WhatsApp 💬
-                </button>
-            </div>
         )}
       </div>
 
-      <footer className="p-4 bg-white border-t text-center text-xs text-gray-500">
-        {t.footer}
+      <footer className="p-4 bg-gray-50 border-t shrink-0 flex flex-col gap-2">
+        <p className="text-center text-xs text-gray-500">
+          {t.footer}
+        </p>
       </footer>
       </div>
     </div>
