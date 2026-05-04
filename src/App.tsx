@@ -39,9 +39,9 @@ const STRINGS = {
 export default function App() {
   const [lang, setLang] = useState<'es' | 'pt' | null>(null);
   const [messages, setMessages] = useState<any[]>([]);
-  const [step, setStep] = useState(0); // 0: Lang, 1: Info, 2: Chat
+  const [step, setStep] = useState(0); // 0: Lang, 1: Info, 2: Phone, 3: Chat
   const [inputValue, setInputValue] = useState('');
-  const [formData, setFormData] = useState({ name: '', city: '' });
+  const [formData, setFormData] = useState({ name: '', city: '', phone: '' });
   const [cart, setCart] = useState<{name: string, qty: number}[]>([]); // simplified for now
   const scrollRef = useRef<HTMLDivElement>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -80,10 +80,14 @@ export default function App() {
     setIsLoading(true);
 
     if (step === 1) {
-        setFormData({ name: userText.split(',')[0], city: userText.split(',')[1] || '' });
-        addMessage(lang === 'es' ? STRINGS.es.langSelected : STRINGS.pt.langSelected, 'bot');
+        setFormData(prev => ({ ...prev, name: userText.split(',')[0], city: userText.split(',')[1] || '' }));
+        addMessage(lang === 'es' ? 'Perfecto. Ahora, ¿me podrías indicar tu número de teléfono o WhatsApp?' : 'Perfeito. Agora, você poderia me indicar seu número de telefone ou WhatsApp?', 'bot');
         setStep(2);
     } else if (step === 2) {
+        setFormData(prev => ({ ...prev, phone: userText }));
+        addMessage(lang === 'es' ? STRINGS.es.langSelected : STRINGS.pt.langSelected, 'bot');
+        setStep(3);
+    } else if (step === 3) {
         // Product detection for cart
         const DETECT_PRODUCT = CATALOG.find(p => userText.toLowerCase().includes(p.name.toLowerCase()));
         if (DETECT_PRODUCT) {
@@ -100,7 +104,13 @@ export default function App() {
 
   const finalize = () => {
     const orderDetails = cart.length > 0 ? cart.map(c => `${c.qty}x ${c.name}`).join(', ') : "Ninguno";
-    const message = `Nombre: ${formData.name}\nCiudad: ${formData.city}\nPedido: ${orderDetails}`;
+    const message = `Hola Salto Farma! 👋
+*Nuevo pedido/consulta:*
+👤 Cliente: ${formData.name}
+📍 Ciudad: ${formData.city}
+📱 Teléfono: ${formData.phone}
+🛒 Pedido: ${orderDetails}
+_Enviado desde el chatbot_`;
     window.open(`https://wa.me/595984821760?text=${encodeURIComponent(message)}`, '_blank');
   };
 
@@ -154,9 +164,9 @@ export default function App() {
             </form>
         )}
 
-        {step === 2 && (
+        {(step === 2 || step === 3) && (
             <form onSubmit={(e) => { e.preventDefault(); handleUserInput(); }} className="flex gap-2">
-                <input value={inputValue} onChange={e => setInputValue(e.target.value)} placeholder="Escribe aquí..." className="p-3 border rounded-2xl flex-1" />
+                <input value={inputValue} onChange={e => setInputValue(e.target.value)} placeholder={step === 2 ? "Ej: +595984..." : "Escribe aquí..."} className="p-3 border rounded-2xl flex-1" />
                 <button type="submit" className="bg-black text-white p-3 rounded-2xl" disabled={isLoading}>{isLoading ? '...' : 'OK'}</button>
             </form>
         )}
